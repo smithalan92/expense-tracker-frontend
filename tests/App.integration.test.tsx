@@ -254,6 +254,69 @@ describe("App.integration", () => {
         });
       });
 
+      const logIn = async () => {
+        await fireEvent.update(screen.getByPlaceholderText("you@example.com"), "alan@example.com");
+        await fireEvent.update(screen.getByPlaceholderText("password"), "password");
+        await fireEvent.click(screen.getByRole("button", { name: "Log In" }));
+      };
+
+      it("opens the trip after logging in", async () => {
+        vi.mocked(login).mockResolvedValue({ user: USER_ONE, token: MOCK_TOKEN });
+        vi.mocked(loadAppData).mockResolvedValue(GET_APP_DATA_FIXTURE);
+        vi.mocked(getTrips).mockResolvedValue([tripNow, pastTrip]);
+        vi.mocked(getTripData).mockResolvedValue(GET_TRIP_DATA_FIXTURE);
+
+        const { router } = await renderApp({ skipAppDataLoad: true });
+        expect(router.currentRoute.value.path).toBe("/login");
+
+        await logIn();
+
+        await waitFor(() => {
+          expect(router.currentRoute.value.path).toBe(`/trips/${tripNow.id}`);
+        });
+      });
+
+      it("after logging in again, waits for fresh trips instead of using the previous user's", async () => {
+        const otherUsersTrip: Trip = { ...tripNow, id: 99, name: "Other User's Trip" };
+
+        vi.mocked(loadAppData).mockResolvedValue(GET_APP_DATA_FIXTURE);
+        vi.mocked(getTrips).mockResolvedValue([otherUsersTrip]);
+        vi.mocked(getTripData).mockResolvedValue(GET_TRIP_DATA_FIXTURE);
+
+        // Previous user's session: their trip opens on launch
+        const { router } = await renderApp({
+          initialState: { ...loggedInState, trips: { trips: [otherUsersTrip] } },
+        });
+        await waitFor(() => {
+          expect(router.currentRoute.value.path).toBe(`/trips/${otherUsersTrip.id}`);
+        });
+
+        // e.g. the session expired
+        useAppStore().logout();
+        await waitFor(() => {
+          expect(router.currentRoute.value.path).toBe("/login");
+        });
+
+        let resolveTrips!: (trips: Trip[]) => void;
+        vi.mocked(getTrips).mockReturnValue(new Promise((resolve) => (resolveTrips = resolve)));
+        vi.mocked(login).mockResolvedValue({
+          user: USER_TWO,
+          token: { ...MOCK_TOKEN, token: "new-token" },
+        });
+
+        await logIn();
+        await waitFor(() => {
+          expect(router.currentRoute.value.path).toBe("/trips");
+        });
+        expect(getTrips).toHaveBeenCalledTimes(2);
+
+        resolveTrips([tripNow]);
+
+        await waitFor(() => {
+          expect(router.currentRoute.value.path).toBe(`/trips/${tripNow.id}`);
+        });
+      });
+
       it("stays on the list when no trip is happening now", async () => {
         vi.mocked(loadAppData).mockResolvedValue(GET_APP_DATA_FIXTURE);
         vi.mocked(getTrips).mockResolvedValue([pastTrip]);
