@@ -63,7 +63,7 @@ const onClickGrantLocation = async () => {
   isRequestingLocation.value = true;
   locationRequestFailed.value = false;
   try {
-    await requestLocation();
+    await requestLocation({ fresh: true });
   } catch {
     locationRequestFailed.value = true;
   } finally {

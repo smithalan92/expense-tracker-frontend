@@ -2,7 +2,6 @@
 import { type Trip as TripType } from "@/api/trip.ts";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import useLocationAccess from "@/hooks/useLocationAccess.ts";
 import usePullToRefresh from "@/hooks/usePullToRefresh";
 import useAppStore from "@/store/appStore.ts";
 import useTripsStore from "@/store/tripsStore";
@@ -28,8 +27,6 @@ const tripsStore = useTripsStore();
 const uiStateStore = useUIStateStore();
 const { setIsAddingTrip } = uiStateStore;
 const { tripIdToEdit } = storeToRefs(uiStateStore);
-
-const { ensureLocationAccess } = useLocationAccess();
 
 const isOnline = useIsOnline();
 const scrollEl = ref<HTMLElement | null>(null);
@@ -124,7 +121,6 @@ const onCloseTripInfoModal = () => {
 
 onMounted(() => {
   tripsStore.loadTrips();
-  ensureLocationAccess();
 });
 </script>
 <template>
