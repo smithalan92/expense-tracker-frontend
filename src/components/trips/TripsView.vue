@@ -2,15 +2,16 @@
 import { type Trip as TripType } from "@/api/trip.ts";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
+import useAutoOpenActiveTrip from "@/hooks/useAutoOpenActiveTrip";
 import usePullToRefresh from "@/hooks/usePullToRefresh";
 import useAppStore from "@/store/appStore.ts";
 import useTripsStore from "@/store/tripsStore";
 import useUIStateStore from "@/store/uiState.ts";
 import { useIsOnline } from "@/utils/network";
+import { getActiveTrips, parseTripDate as parseDate } from "@/utils/trips";
 import { PlusCircle } from "@lucide/vue";
 import { isAfter } from "date-fns/isAfter";
 import { isBefore } from "date-fns/isBefore";
-import { parse } from "date-fns/parse";
 import { storeToRefs } from "pinia";
 import { computed, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
@@ -62,19 +63,7 @@ watch(
 const activeTrip = ref<Nullable<TripType>>(null);
 const isViewingTrip = ref(false);
 
-const DATE_FMT = "dd MMM yyyy";
-const parseDate = (s: string) => parse(s, DATE_FMT, new Date());
-
-const activeTrips = computed(() => {
-  const today = new Date();
-  return tripsStore.getTrips.filter((trip) => {
-    const start = parseDate(trip.startDate);
-    const end = parseDate(trip.endDate);
-    start.setHours(0, 0, 0, 0);
-    end.setHours(23, 59, 59, 999);
-    return today >= start && today <= end;
-  });
-});
+const activeTrips = computed(() => getActiveTrips(tripsStore.getTrips));
 
 const upcomingTrips = computed(() => {
   const today = new Date();
@@ -119,8 +108,10 @@ const onCloseTripInfoModal = () => {
   setTimeout(() => (activeTrip.value = null), 1000);
 };
 
+const { run: autoOpenActiveTrip } = useAutoOpenActiveTrip();
+
 onMounted(() => {
-  tripsStore.loadTrips();
+  autoOpenActiveTrip(tripsStore.loadTrips());
 });
 </script>
 <template>

@@ -11,6 +11,7 @@ import { createTrip, deleteTrip, getTripData, getTrips, updateTrip, type Trip } 
 import { login } from "@/api/user";
 
 import { addExpensesToTrip, deleteExpense, updateExpense } from "@/api/expense";
+import { resetAutoOpenActiveTrip } from "@/hooks/useAutoOpenActiveTrip";
 import useAppStore from "@/store/appStore";
 import { formatDateRange } from "@/utils/ui";
 import type { StateTree } from "pinia";
@@ -85,6 +86,7 @@ describe("App.integration", () => {
     vi.resetAllMocks(); // reset implementations too, not just call history
     cleanup();
     localStorage.clear();
+    resetAutoOpenActiveTrip();
   });
 
   describe("Login", () => {
@@ -154,6 +156,12 @@ describe("App.integration", () => {
         startDate: format(subDays(new Date(), 1), "dd MMM yyyy"),
         endDate: format(addDays(new Date(), 1), "dd MMM yyyy"),
       };
+      // A second trip happening now, so the list isn't skipped by auto-opening the trip
+      const otherCurrentTrip: Trip = {
+        ...currentTrip,
+        id: 13,
+        name: "Other Current Trip",
+      };
       const upcomingTrip: Trip = {
         ...TESTING_TRIP,
         id: 11,
@@ -170,7 +178,7 @@ describe("App.integration", () => {
       };
 
       vi.mocked(loadAppData).mockResolvedValue(GET_APP_DATA_FIXTURE);
-      vi.mocked(getTrips).mockResolvedValue([currentTrip, upcomingTrip, pastTrip]);
+      vi.mocked(getTrips).mockResolvedValue([currentTrip, otherCurrentTrip, upcomingTrip, pastTrip]);
 
       const { router } = await renderApp({ initialState: loggedInState });
       await router.push("/trips");
@@ -179,12 +187,84 @@ describe("App.integration", () => {
         expect(screen.getByText("Happening now")).toBeInTheDocument();
       });
 
+      expect(router.currentRoute.value.path).toBe("/trips");
+      expect(screen.getByText("Other Current Trip")).toBeInTheDocument();
+
       expect(screen.getByText("Up next")).toBeInTheDocument();
       expect(screen.getByText("Past trips")).toBeInTheDocument();
 
       expect(screen.getByText("Current Trip")).toBeInTheDocument();
       expect(screen.getByText("Upcoming Trip")).toBeInTheDocument();
       expect(screen.getByText("Past Trip")).toBeInTheDocument();
+    });
+
+    describe("auto-opening the trip happening now", () => {
+      const tripNow: Trip = {
+        ...TESTING_TRIP,
+        startDate: format(subDays(new Date(), 1), "dd MMM yyyy"),
+        endDate: format(addDays(new Date(), 1), "dd MMM yyyy"),
+      };
+      const pastTrip: Trip = {
+        ...TESTING_TRIP,
+        id: 12,
+        name: "Past Trip",
+        startDate: format(subDays(new Date(), 10), "dd MMM yyyy"),
+        endDate: format(subDays(new Date(), 3), "dd MMM yyyy"),
+      };
+
+      // Launch the app at its start URL, which redirects to the trips list
+      beforeEach(() => {
+        window.history.replaceState({}, "", "/");
+      });
+
+      it("opens the only trip happening now, and going back stays on the list", async () => {
+        vi.mocked(loadAppData).mockResolvedValue(GET_APP_DATA_FIXTURE);
+        vi.mocked(getTrips).mockResolvedValue([tripNow, pastTrip]);
+        vi.mocked(getTripData).mockResolvedValue(GET_TRIP_DATA_FIXTURE);
+
+        const { router } = await renderApp({ initialState: loggedInState });
+
+        await waitFor(() => {
+          expect(router.currentRoute.value.path).toBe(`/trips/${tripNow.id}`);
+        });
+
+        router.back();
+
+        await waitFor(() => {
+          expect(router.currentRoute.value.path).toBe("/trips");
+        });
+        await waitFor(() => {
+          expect(screen.getByText("Past Trip")).toBeInTheDocument();
+        });
+        expect(router.currentRoute.value.path).toBe("/trips");
+      });
+
+      it("opens the trip straight away from trips saved by a previous session", async () => {
+        vi.mocked(loadAppData).mockResolvedValue(GET_APP_DATA_FIXTURE);
+        // Never resolves: the trip should open without waiting on the network
+        vi.mocked(getTrips).mockReturnValue(new Promise(() => {}));
+        vi.mocked(getTripData).mockResolvedValue(GET_TRIP_DATA_FIXTURE);
+
+        const { router } = await renderApp({
+          initialState: { ...loggedInState, trips: { trips: [tripNow, pastTrip] } },
+        });
+
+        await waitFor(() => {
+          expect(router.currentRoute.value.path).toBe(`/trips/${tripNow.id}`);
+        });
+      });
+
+      it("stays on the list when no trip is happening now", async () => {
+        vi.mocked(loadAppData).mockResolvedValue(GET_APP_DATA_FIXTURE);
+        vi.mocked(getTrips).mockResolvedValue([pastTrip]);
+
+        const { router } = await renderApp({ initialState: loggedInState });
+
+        await waitFor(() => {
+          expect(screen.getByText("Past Trip")).toBeInTheDocument();
+        });
+        expect(router.currentRoute.value.path).toBe("/trips");
+      });
     });
 
     it("allows adding a new trip", async () => {
